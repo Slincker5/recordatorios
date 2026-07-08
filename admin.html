@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cobros — Enviar recordatorios</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+      padding: 1.5rem;
+      width: 100%;
+      max-width: 480px;
+    }
+    h1 { font-size: 1.2rem; margin-bottom: 1rem; color: #0f172a; }
+    label { display: block; font-size: 0.8rem; color: #475569; margin: 0.75rem 0 0.25rem; }
+    input, textarea {
+      width: 100%;
+      padding: 0.6rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 70px; }
+    .fila-check { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
+    .fila-check input { width: auto; }
+    button {
+      width: 100%;
+      margin-top: 1rem;
+      padding: 0.7rem;
+      border: none;
+      border-radius: 8px;
+      background: #0ea5e9;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #0284c7; }
+    button.secundario { background: #64748b; margin-top: 0.5rem; }
+    button.secundario:hover { background: #475569; }
+    #resultado {
+      margin-top: 1rem;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding: 0.75rem;
+      border-radius: 8px;
+      display: none;
+    }
+    #resultado.ok { display: block; background: #dcfce7; color: #166534; }
+    #resultado.error { display: block; background: #fee2e2; color: #991b1b; }
+    table { width: 100%; margin-top: 1rem; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>📣 Enviar recordatorio de cobro</h1>
+
+    <label for="apiKey">API Key</label>
+    <input type="password" id="apiKey" placeholder="La clave del archivo .env" />
+
+    <label for="dui">DUI del cliente</label>
+    <input type="text" id="dui" placeholder="00000000-0" maxlength="10" />
+
+    <div class="fila-check">
+      <input type="checkbox" id="todos" />
+      <label for="todos" style="margin: 0">Enviar a TODOS los registrados</label>
+    </div>
+
+    <label for="titulo">Título</label>
+    <input type="text" id="titulo" value="Recordatorio de pago" />
+
+    <label for="mensaje">Mensaje</label>
+    <textarea id="mensaje" placeholder="Tiene un cobro pendiente. Comuníquese al ..."></textarea>
+
+    <button id="btnEnviar">Enviar notificación</button>
+    <button id="btnListar" class="secundario">Ver clientes registrados</button>
+
+    <div id="resultado"></div>
+    <div id="tabla"></div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const resultado = $("resultado");
+
+    function mostrar(texto, esError) {
+      resultado.textContent = texto;
+      resultado.className = esError ? "error" : "ok";
+    }
+
+    // Guardar la key en sessionStorage para no reescribirla en cada envío
+    $("apiKey").value = sessionStorage.getItem("apiKey") || "";
+    $("apiKey").addEventListener("change", () =>
+      sessionStorage.setItem("apiKey", $("apiKey").value)
+    );
+
+    $("todos").addEventListener("change", () => {
+      $("dui").disabled = $("todos").checked;
+    });
+
+    $("btnEnviar").addEventListener("click", async () => {
+      const body = {
+        titulo: $("titulo").value.trim(),
+        mensaje: $("mensaje").value.trim(),
+      };
+      if ($("todos").checked) body.todos = true;
+      else body.dui = $("dui").value.trim();
+
+      try {
+        const res = await fetch("/api/notificar", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": $("apiKey").value.trim(),
+          },
+          body: JSON.stringify(body),
+        });
+        const json = await res.json();
+        if (!res.ok) return mostrar("Error: " + (json.error || res.status), true);
+        mostrar(`✅ Enviados: ${json.enviados}\n` + JSON.stringify(json.resultados, null, 2));
+      } catch (e) {
+        mostrar("Error de red: " + e.message, true);
+      }
+    });
+
+    $("btnListar").addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/usuarios", {
+          headers: { "x-api-key": $("apiKey").value.trim() },
+        });
+        const json = await res.json();
+        if (!res.ok) return mostrar("Error: " + (json.error || res.status), true);
+        resultado.className = "";
+        resultado.style.display = "none";
+        $("tabla").innerHTML =
+          "<table><tr><th>DUI</th><th>Registrado</th><th>Último acceso</th></tr>" +
+          json
+            .map((u) => `<tr><td>${u.dui}</td><td>${u.creado_en}</td><td>${u.ultimo_registro}</td></tr>`)
+            .join("") +
+          "</table>";
+      } catch (e) {
+        mostrar("Error de red: " + e.message, true);
+      }
+    });
+  </script>
+</body>
+</html>
